@@ -23,16 +23,27 @@ class AgentRuntime:
         self._processes: Dict[str, subprocess.Popen] = {}
         self._states: Dict[str, RuntimeState] = {}
 
+    # Reserved environment variable prefixes that callers cannot override
+    _RESERVED_ENV_PREFIXES = {"AO_", "ORCHESTRATOR_", "ORCH_"}
+
+    @staticmethod
+    def _build_env(agent_id: str, env: Optional[Dict] = None) -> Dict[str, str]:
+        """Build process environment, filtering reserved keys from user input."""
+        process_env = os.environ.copy()
+        if env:
+            filtered = {k: v for k, v in env.items()
+                        if not any(k.upper().startswith(p) for p in AgentRuntime._RESERVED_ENV_PREFIXES)}
+            process_env.update(filtered)
+        process_env["AO_AGENT_ID"] = agent_id
+        return process_env
+
     def start(self, agent_id: str, command: list, env: Optional[Dict] = None) -> bool:
         if agent_id in self._processes and self._processes[agent_id].poll() is None:
             logger.warning(f"Agent {agent_id} is already running")
             return False
 
         self._states[agent_id] = RuntimeState.STARTING
-        process_env = os.environ.copy()
-        if env:
-            process_env.update(env)
-        process_env["AO_AGENT_ID"] = agent_id
+        process_env = self._build_env(agent_id, env)
 
         try:
             proc = subprocess.Popen(
